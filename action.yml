@@ -1,0 +1,27 @@
+name: Japanese LuaLaTeX
+description: Run commands in a Japanese LuaLaTeX Docker environment
+branding:
+  icon: file-text
+  color: blue
+
+inputs:
+  image:
+    description: Build image (tag or digest)
+    default: ghcr.io/fumikun/lualatex-ja:0.1.0
+  working-directory:
+    description: Document directory relative to the checked-out workspace
+    default: .
+  run:
+    description: Bash script to run inside the container
+    default: latexmk
+
+runs:
+  using: composite
+  steps:
+    - name: Run LaTeX commands
+      shell: bash
+      env:
+        LATEX_IMAGE: ${{ inputs.image }}
+        LATEX_WORKING_DIRECTORY: ${{ inputs.working-directory }}
+        LATEX_RUN: ${{ inputs.run }}
+      run: bash "$GITHUB_ACTION_PATH/scripts/action.sh"

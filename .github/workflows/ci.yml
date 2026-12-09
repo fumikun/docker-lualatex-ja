@@ -1,0 +1,140 @@
+name: Build and test image
+
+on:
+  pull_request:
+    paths-ignore:
+      - README.md
+      - "docs/**"
+  push:
+    branches: [main]
+    tags: ["v*"]
+  workflow_dispatch:
+
+concurrency:
+  # Cancel superseded PR runs, but never group separate publication runs.
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 40
+    permissions:
+      contents: read
+      packages: write
+    env:
+      IMAGE: ghcr.io/fumikun/lualatex-ja
+      TEST_IMAGE: lualatex-ja:ci
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Validate release
+        if: github.event_name == 'push' && github.ref_type == 'tag'
+        run: |
+          if [[ ! "$GITHUB_REF_NAME" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+            echo 'Expected a release tag vMAJOR.MINOR.PATCH' >&2
+            exit 1
+          fi
+
+          grep -Fx "    default: ghcr.io/fumikun/lualatex-ja:${GITHUB_REF_NAME#v}" action.yml
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+
+      - name: Extract Docker metadata
+        id: meta
+        uses: docker/metadata-action@v6
+        with:
+          images: ${{ env.IMAGE }}
+          flavor: latest=auto
+          tags: |
+            type=sha,format=long,enable=${{ github.ref_type != 'tag' }}
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+          labels: |
+            org.opencontainers.image.title=lualatex-ja
+            org.opencontainers.image.description=Japanese LuaLaTeX build environment
+
+      - name: Build image
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          platforms: linux/amd64
+          pull: true
+          cache-from: type=gha,scope=lualatex-ja-linux-amd64
+          cache-to: type=gha,scope=lualatex-ja-linux-amd64,mode=max,ignore-error=true
+          # The docker driver keeps tagged results in the local image store.
+          provenance: false
+          sbom: false
+          push: false
+          load: true
+          tags: |
+            ${{ env.TEST_IMAGE }}
+            ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+
+      - name: Test LuaLaTeX
+        run: bash tests/smoke.sh "$TEST_IMAGE" "$RUNNER_TEMP/lualatex-ja-samples"
+
+      - name: Prepare Action smoke test
+        id: action-smoke
+        run: |
+          work="$(mktemp -d "$GITHUB_WORKSPACE/.action-smoke.XXXXXX")"
+          cp -R tests/. "$work/"
+          rm -rf -- "$work/sample/build"
+          printf 'directory=%s\n' "${work#"$GITHUB_WORKSPACE"/}" >> "$GITHUB_OUTPUT"
+
+      - name: Test Composite Action
+        uses: ./
+        with:
+          image: ${{ env.TEST_IMAGE }}
+          working-directory: ${{ steps.action-smoke.outputs.directory }}/sample
+          run: |
+            lualatex --version
+            latexmk main.tex
+
+      - name: Verify Action PDF
+        env:
+          WORK: ${{ steps.action-smoke.outputs.directory }}
+        run: bash tests/check-build.sh "$WORK/sample/build" lualatex
+
+      - name: Clean Action smoke test
+        if: always() && steps.action-smoke.outputs.directory != ''
+        env:
+          WORK: ${{ steps.action-smoke.outputs.directory }}
+        run: rm -rf -- "$GITHUB_WORKSPACE/$WORK"
+
+      - name: Upload sample PDF
+        uses: actions/upload-artifact@v7
+        with:
+          name: lualatex-ja-sample
+          path: ${{ runner.temp }}/lualatex-ja-samples/*.pdf
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Log in to GHCR
+        if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Push image
+        if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          platforms: linux/amd64
+          pull: true
+          cache-from: type=gha,scope=lualatex-ja-linux-amd64
+          provenance: false
+          sbom: false
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}

@@ -1,0 +1,60 @@
+\documentclass[12pt,a4paper]{ltjsreport}
+\usepackage[no-math,deluxe,expert,haranoaji]{luatexja-preset}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs,longtable,multirow,array}
+\usepackage{listings}
+\usepackage{tikz}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.18}
+\usepackage[most]{tcolorbox}
+\usepackage[section]{placeins}
+\usepackage[backend=biber,style=numeric]{biblatex}
+\addbibresource{references.bib}
+\usepackage{hyperref}
+\usepackage[capitalise,noabbrev]{cleveref}
+\title{LuaLaTeX 日本語組版テスト}
+\author{docker-lualatex-ja}
+\date{\today}
+
+\begin{document}
+\maketitle
+\tableofcontents
+
+\chapter{日本語と数式}
+日本語の本文と英語の混在を確認する．ゴシック体は\textgt{ゴシック}，明朝体は\textmc{明朝}である．
+式\eqref{eq:linear}と文献\cite{lamport1994}を参照する．
+\begin{equation}\label{eq:linear}
+  \mathbf{x}_{t+1}=A\mathbf{x}_t+B\mathbf{u}_t.
+\end{equation}
+\section{図表と相互参照}
+\cref{fig:plot}の図と\cref{tab:sample}の表を参照する．
+\begin{figure}[htbp]
+  \centering
+  \begin{tikzpicture}
+    \begin{axis}[xlabel=$x$, ylabel=$y$, width=.6\linewidth, height=.4\linewidth]
+      \addplot[domain=0:2*pi, samples=50] {sin(deg(x))};
+    \end{axis}
+  \end{tikzpicture}
+  \caption{PGFPlots による描画}\label{fig:plot}
+\end{figure}
+\begin{table}[htbp]
+  \centering
+  \caption{表の組版}\label{tab:sample}
+  \begin{tabular}{lr}
+    \toprule
+    項目 & 値 \\
+    \midrule
+    試行数 & 10 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+\section{コードとボックス}
+\begin{lstlisting}[language=Python, caption={リスト}]
+print("こんにちは, world")
+\end{lstlisting}
+\begin{tcolorbox}[title=注意]
+  tcolorbox による囲み枠である．
+\end{tcolorbox}
+\printbibliography
+\end{document}
